@@ -14,6 +14,7 @@ jobs:
       - name: Apply style patch and commit
         run: |
           set -euo pipefail
+          printf '\n' >> packaging/ps5-refresh/files_theme.patch
           git apply --verbose packaging/ps5-refresh/files_theme.patch
           grep -q 'class="hero"' docs/files.html
           grep -q 'class="ticker"' docs/files.html
