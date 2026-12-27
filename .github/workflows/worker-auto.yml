@@ -1,0 +1,40 @@
+name: Apply one-click PS5 worker setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the bundled garlic-worker PS5 ELF
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/earthonion/garlic-worker/releases/download/v1.7.11/garlic-worker-ps5.elf" -o static/garlic-worker-ps5.elf
+          echo "b9bb5c393af4af7575a6291e9bf34745f04e83fc2c0c8fc9717beff8005d868f  static/garlic-worker-ps5.elf" | sha256sum -c -
+      - name: Apply one-click PS5 worker setup
+        run: |
+          set -euo pipefail
+          python packaging/ps5-refresh/worker_auto_apply.py
+          python -m py_compile services/ps5_worker_setup.py routes/contribute.py routes/decrypt.py routes/encrypt.py routes/resign.py routes/createsave.py routes/reregion.py desktop.py
+          grep -q "auto-worker-form" templates/contribute.html
+          grep -q "1.4.0" desktop.py
+          git config user.name "Josiah Modz"
+          git config user.email "noreply@users.noreply.github.com"
+          git add -A -- . ':(exclude).github/workflows'
+          if git diff --cached --quiet; then
+            echo "nothing new to commit"
+          else
+            git commit -m "Add one-click PS5 worker setup with bundled worker ELF"
+            git push origin HEAD:main
+          fi
