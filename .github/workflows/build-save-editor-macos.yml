@@ -1,0 +1,180 @@
+name: Build JOSIAH SAVE EDITOR macOS apps
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SG_VERSION: "1.69.0"
+  SG_TAG: "save-garage-custom-1.69.0"
+  REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    name: macOS ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple Silicon
+            os: macos-15
+            arch: arm64
+            asset: SaveGarage-1.69.0-macOS-AppleSilicon.app.zip
+          - name: Intel
+            os: macos-15-intel
+            arch: x86_64
+            asset: SaveGarage-1.69.0-macOS-Intel.app.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download patched source and icon
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/$REPO/releases/download/$SG_TAG/SaveGarage-$SG_VERSION-macOS-app.zip" -o app.zip
+          mkdir -p stage build
+          unzip -q app.zip -d stage
+          SRC="stage/JOSIAH SAVE EDITOR.app/Contents/Resources/SaveGarage/app"
+          test -f "$SRC/engine/main.py"
+          test -f "$SRC/requirements.txt"
+          cp "stage/JOSIAH SAVE EDITOR.app/Contents/Resources/icon.icns" build/icon.icns
+
+      - name: Build standalone app
+        run: |
+          set -euo pipefail
+          SRC="$PWD/stage/JOSIAH SAVE EDITOR.app/Contents/Resources/SaveGarage/app"
+          python -m pip install -q -r "$SRC/requirements.txt" pyinstaller
+          python -m PyInstaller "$SRC/engine/main.py" --name SaveGarage --windowed --onedir --noconfirm --clean \
+            --icon "$PWD/build/icon.icns" --osx-bundle-identifier com.josiahmcdz7.savegarage \
+            --distpath "$PWD/build/dist" --workpath "$PWD/build/pyi" --specpath "$PWD/build/spec" \
+            --paths "$SRC/engine" \
+            --add-data "$SRC/vendor:vendor" --add-data "$SRC/ui:ui" --add-data "$SRC/engine/workers:engine/workers" \
+            --add-data "$SRC/engine/bodysliders.json:." --add-data "$SRC/engine/npcclothes.json:." \
+            --add-data "$SRC/LICENSE:." --add-data "$SRC/NOTICE:." --add-data "$SRC/CREDITS.md:." --add-data "$SRC/README.md:." \
+            --hidden-import app --hidden-import money --hidden-import garlic --hidden-import savedit --hidden-import statnames \
+            --hidden-import bootstrap --hidden-import updater --hidden-import desklaunch --hidden-import ed25519 --hidden-import tarfile --hidden-import secrets \
+            --hidden-import sqlite3 --hidden-import ipaddress --hidden-import select --hidden-import uuid --hidden-import hashlib \
+            --hidden-import tempfile --hidden-import argparse --hidden-import contextlib --hidden-import stat --hidden-import zipfile \
+            --hidden-import runpy --hidden-import urllib.parse \
+            --collect-all cryptography --collect-all psutil
+          APP="build/dist/SaveGarage.app"
+          test -d "$APP"
+          plutil -replace CFBundleDisplayName -string "JOSIAH SAVE EDITOR" "$APP/Contents/Info.plist"
+          plutil -replace CFBundleName -string "JOSIAH SAVE EDITOR" "$APP/Contents/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "$SG_VERSION" "$APP/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "$SG_VERSION" "$APP/Contents/Info.plist"
+          plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
+          plutil -replace NSLocalNetworkUsageDescription -string "Finds your PS5 and moves your save over your home network." "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ARCHS="$(lipo -archs "$APP/Contents/MacOS/SaveGarage")"
+          echo "ARCHS=$ARCHS"
+          test "$ARCHS" = "${{ matrix.arch }}"
+
+      - name: Smoke test standalone app
+        run: |
+          set -euo pipefail
+          APP="build/dist/SaveGarage.app"
+          DATA="$RUNNER_TEMP/sg-data"
+          rm -rf "$DATA"
+          mkdir -p "$DATA"
+          SAVEGARAGE_DATA="$DATA" "$APP/Contents/MacOS/SaveGarage" --no-browser --port 7301 > "$RUNNER_TEMP/sg.log" 2>&1 &
+          PID=$!
+          ok=0
+          for i in $(seq 1 100); do
+            if curl -fsS --max-time 2 http://127.0.0.1:7301/api/state -o "$RUNNER_TEMP/state.json"; then ok=1; break; fi
+            sleep 0.5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "App did not answer"
+            tail -n 100 "$RUNNER_TEMP/sg.log" || true
+            exit 1
+          fi
+          grep -q '"version": "1.69.0"' "$RUNNER_TEMP/state.json"
+          curl -fsS http://127.0.0.1:7301/api/models3d | grep -q "3D models are off in this custom build"
+          curl -fsS http://127.0.0.1:7301/api/state | grep -q '"mode": "off"'
+          curl -fsS http://127.0.0.1:7301/ | grep -q '<title>JOSIAH SAVE EDITOR</title>'
+          curl -fsS http://127.0.0.1:7301/ | grep -q 'ps5-theme.js'
+          ! curl -fsS http://127.0.0.1:7301/ | grep -q 'discord-invite.js'
+          kill "$PID" || true
+          wait "$PID" 2>/dev/null || true
+          echo "MACOS_SMOKE_OK"
+
+      - name: Zip and upload app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mv "build/dist/SaveGarage.app" "build/dist/JOSIAH SAVE EDITOR.app"
+          APP="build/dist/JOSIAH SAVE EDITOR.app"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --keepParent "$APP" "${{ matrix.asset }}"
+          ls -lh "${{ matrix.asset }}"
+          gh release upload "$SG_TAG" "${{ matrix.asset }}" --clobber --repo "$REPO"
+
+  finish:
+    name: Update checksums and site
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refresh release checksums
+        run: |
+          set -euo pipefail
+          rm -rf assets
+          mkdir assets
+          gh release download "$SG_TAG" --repo "$REPO" --dir assets
+          cd assets
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$SG_TAG" SHA256SUMS.txt --clobber --repo "$REPO"
+
+      - name: Point site to the two macOS builds
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path('docs/index.html')
+          t = p.read_text(encoding='utf-8')
+          base = 'https://github.com/leonmcdonagh222-lab/garlicps5/releases/download/save-garage-custom-1.69.0/'
+          old_url = base + 'SaveGarage-1.69.0-macOS-app.zip'
+          arm_url = base + 'SaveGarage-1.69.0-macOS-AppleSilicon.app.zip'
+          intel_url = base + 'SaveGarage-1.69.0-macOS-Intel.app.zip'
+          if intel_url not in t:
+              pattern = re.compile(r'            <a class="dl-row" data-os="mac" href="' + re.escape(old_url) + r'">.*?</a>\n', re.S)
+              m = pattern.search(t)
+              if not m:
+                  raise SystemExit('Save Editor macOS download row not found')
+              arm = m.group(0)
+              arm = arm.replace('data-os="mac"', 'data-os="mac-arm"', 1)
+              arm = arm.replace(old_url, arm_url, 1)
+              arm = arm.replace('<span class="dl-os">macOS</span><span class="dl-meta">.zip app</span>',
+                                '<span class="dl-os">macOS · Apple Silicon</span><span class="dl-meta">.app .zip · standalone</span>', 1)
+              intel = arm.replace('data-os="mac-arm"', 'data-os="mac-intel"', 1)
+              intel = intel.replace(arm_url, intel_url, 1)
+              intel = intel.replace('macOS · Apple Silicon', 'macOS · Intel', 1)
+              t = t[:m.start()] + arm + intel + t[m.end():]
+          t = t.replace('Desktop app installer. Opens in its own window, not the internet. Adds a shortcut and the custom profile picture.',
+                        'Desktop app for Windows, macOS (Apple Silicon and Intel), and Linux. Opens in its own window, not the internet. Includes the custom profile picture.')
+          p.write_text(t, encoding='utf-8')
+          PY
+          git config user.name "Josiah Modz"
+          git config user.email "noreply@users.noreply.github.com"
+          git add docs/index.html
+          if git diff --cached --quiet; then
+            echo "site already updated"
+          else
+            git commit -m "Add Apple Silicon and Intel macOS downloads for JOSIAH SAVE EDITOR"
+            git push origin HEAD:main
+          fi
