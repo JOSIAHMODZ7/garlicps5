@@ -11,7 +11,9 @@ from __future__ import annotations
 import ftplib
 import io
 import ipaddress
+import os
 import socket
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,6 +23,7 @@ ELF_NAME = "garlic-worker-ps5.elf"
 ELF_PORT = 9021
 FTP_PORTS = (2121, 1337, 2120)
 SCAN_PORTS = (ELF_PORT,) + FTP_PORTS
+FIREWALL_RULE = "Josiah Saves PS5 worker"
 
 
 def resource_root() -> Path:
@@ -123,6 +126,10 @@ def send_elf(ip: str, port: int = ELF_PORT, elf_path: str | None = None, timeout
     with socket.create_connection((ip, port), timeout=timeout) as sock:
         sock.settimeout(timeout)
         sock.sendall(data)
+        try:
+            sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
     return {"port": port, "bytes": len(data)}
 
 
@@ -202,6 +209,103 @@ def upload_setup_files(
                 pass
 
 
+def ensure_windows_firewall_rule(timeout: float = 25.0) -> tuple[bool, str]:
+    """Allow this app through Windows Firewall so the PS5 can reach it."""
+    if os.name != "nt":
+        return True, "Not needed on this system."
+    if os.environ.get("JOSIAHSAVES_SKIP_FIREWALL") == "1":
+        return True, "Skipped by test setting."
+    if not getattr(sys, "frozen", False):
+        return True, "Source run: allow Python in Windows Firewall if asked."
+
+    exe = str(Path(sys.executable).resolve())
+    create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    show_cmd = ["netsh", "advfirewall", "firewall", "show", "rule", "name=" + FIREWALL_RULE]
+
+    def rule_exists() -> bool:
+        try:
+            out = subprocess.run(
+                show_cmd,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                creationflags=create_no_window,
+            )
+            return out.returncode == 0 and FIREWALL_RULE.lower() in (out.stdout or "").lower()
+        except Exception:
+            return False
+
+    if rule_exists():
+        return True, "Windows Firewall rule is already set."
+
+    add_args = [
+        "advfirewall",
+        "firewall",
+        "add",
+        "rule",
+        "name=" + FIREWALL_RULE,
+        "dir=in",
+        "action=allow",
+        "program=" + exe,
+        "enable=yes",
+        "profile=private,domain",
+    ]
+    try:
+        result = subprocess.run(
+            ["netsh"] + add_args,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=create_no_window,
+        )
+        if result.returncode == 0 and rule_exists():
+            return True, "Windows Firewall rule added."
+    except Exception:
+        pass
+
+    ps_exe = exe.replace("'", "''")
+    ps_script = (
+        "$exe = '" + ps_exe + "'; "
+        "$arg = 'advfirewall firewall add rule name=\"" + FIREWALL_RULE + "\" "
+        "dir=in action=allow program=\"' + $exe + '\" enable=yes profile=private,domain'; "
+        "Start-Process -FilePath netsh.exe -ArgumentList $arg -Verb RunAs -Wait -WindowStyle Hidden"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            creationflags=create_no_window,
+        )
+    except Exception:
+        pass
+    if rule_exists():
+        return True, "Windows Firewall rule added."
+    return False, (
+        "Windows Firewall did not allow the app. Click Yes on the Windows security prompt, "
+        "or allow Josiah Saves in Windows Defender Firewall on Private networks."
+    )
+
+
+def check_worker_address(server_host: str, server_port: int, timeout: float = 3.0) -> tuple[bool, str]:
+    """Check that the PS5 will be able to reach this computer's local server."""
+    host = (server_host or "").strip()
+    if not host or host in ("127.0.0.1", "localhost", "::1"):
+        return False, (
+            "No local network address found. Connect this computer to the same Wi-Fi "
+            "or router as the PS5, then try again."
+        )
+    try:
+        with socket.create_connection((host, int(server_port)), timeout=timeout):
+            return True, f"{host}:{server_port}"
+    except OSError as exc:
+        return False, (
+            f"Could not reach this server at {host}:{server_port}. Allow Josiah Saves "
+            f"through the firewall, then try again. ({exc})"
+        )
+
+
 def setup_worker(
     ip: str | None,
     server_host: str,
@@ -244,13 +348,24 @@ def setup_worker(
     else:
         return {"ok": False, "ip": "", "steps": [{"name": "Find the PS5", "ok": False, "detail": "Enter the PS5 IP address."}]}
 
+    firewall_ok = True
+    if os.name == "nt":
+        firewall_ok, firewall_detail = ensure_windows_firewall_rule()
+        steps.append({"name": "Allow Windows Firewall", "ok": firewall_ok, "detail": firewall_detail})
+
+    address_ok, address_detail = check_worker_address(server_host, server_port)
+    steps.append({"name": "Check the worker server address", "ok": address_ok, "detail": address_detail})
+    if not address_ok:
+        return {"ok": False, "ip": chosen, "steps": steps}
+
     try:
         path = Path(elf_path) if elf_path else bundled_elf_path()
         elf_bytes = path.read_bytes()
         if not elf_bytes.startswith(b"\x7fELF"):
             raise RuntimeError("The bundled worker file is not a valid ELF file.")
+        steps.append({"name": "Use the bundled worker", "ok": True, "detail": f"{len(elf_bytes)} bytes"})
     except Exception as exc:
-        steps.append({"name": "Read the bundled worker", "ok": False, "detail": str(exc)})
+        steps.append({"name": "Use the bundled worker", "ok": False, "detail": str(exc)})
         return {"ok": False, "ip": chosen, "steps": steps}
 
     config_text = worker_config_text(server_host, server_port, worker_key)
@@ -282,7 +397,7 @@ def setup_worker(
     except Exception as exc:
         steps.append({"name": "Send the worker to elfldr", "ok": False, "detail": str(exc)})
 
-    return {"ok": bool(ftp_info) and elf_ok, "ip": chosen, "steps": steps}
+    return {"ok": bool(firewall_ok and address_ok and ftp_info and elf_ok), "ip": chosen, "steps": steps}
 
 
 def wait_for_worker(check, attempts: int = 20, delay: float = 1.5) -> bool:
