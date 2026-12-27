@@ -439,7 +439,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.version:
-        print("Josiah Saves desktop 1.4.0")
+        print("Josiah Saves desktop 1.4.1")
         return 0
 
     data_dir = (

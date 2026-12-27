@@ -6,9 +6,9 @@ The build itself uses Python on the build machine. PyInstaller packages the loca
 
 | System | App file | Installer file | Tool |
 | --- | --- | --- | --- |
-| Windows 10/11 x64 | `JosiahSaves.exe` | `JosiahSaves-Setup-1.1.0.exe` | NSIS |
-| macOS Apple Silicon | `JosiahSaves.app` | `JosiahSaves-1.1.0-macOS-AppleSilicon.dmg` | hdiutil |
-| macOS Intel | `JosiahSaves.app` | `JosiahSaves-1.1.0-macOS-Intel.dmg` | hdiutil |
+| Windows 10/11 x64 | `JosiahSaves.exe` | `JosiahSaves-Setup-1.4.1.exe` | NSIS |
+| macOS Apple Silicon | `JosiahSaves.app` | `JosiahSaves-1.4.1-macOS-AppleSilicon.dmg` | hdiutil |
+| macOS Intel | `JosiahSaves.app` | `JosiahSaves-1.4.1-macOS-Intel.dmg` | hdiutil |
 | Linux x86_64 | `JosiahSaves` | `.deb`, `.AppImage`, `.tar.gz` | dpkg-deb, appimagetool |
 
 PyInstaller does not cross-compile. Build Windows on Windows, macOS on macOS, and Linux on Linux. The included GitHub Actions workflow does this for you.
@@ -22,13 +22,13 @@ The workflow at `.github/workflows/build-desktop.yml` runs on:
 - `macos-15-intel` for Intel Macs
 - `ubuntu-22.04` for Linux x86_64
 
-It builds the title database, runs PyInstaller, starts the built app in `--server` mode, checks the home page and PS5 title lookup over HTTP, builds the installers, and uploads artifacts. Start it from **Actions → Build desktop installers → Run workflow**, or push a tag such as `v1.1.0`.
+It builds the title database, runs PyInstaller, starts the built app in `--server` mode, checks the home page and PS5 title lookup over HTTP, builds the installers, and uploads artifacts. It also runs `scripts/smoke_test_worker.py` on Windows, macOS, and Linux. That test runs the automatic worker setup against a fake PS5 FTP server and elfldr listener, checks the bundled worker bytes, and checks the real worker poll endpoint. Start it from **Actions → Build desktop installers → Run workflow**, or push a tag such as `v1.4.1`.
 
 Artifacts:
 
-- `JosiahSaves-Windows`: `JosiahSaves-Setup-1.1.0.exe`
-- `JosiahSaves-macOS-AppleSilicon`: `JosiahSaves-1.1.0-macOS-AppleSilicon.dmg`
-- `JosiahSaves-macOS-Intel`: `JosiahSaves-1.1.0-macOS-Intel.dmg`
+- `JosiahSaves-Windows`: `JosiahSaves-Setup-1.4.1.exe`
+- `JosiahSaves-macOS-AppleSilicon`: `JosiahSaves-1.4.1-macOS-AppleSilicon.dmg`
+- `JosiahSaves-macOS-Intel`: `JosiahSaves-1.4.1-macOS-Intel.dmg`
 - `JosiahSaves-Linux`: `.deb`, `.AppImage`, `.tar.gz`, and `SHA256SUMS.txt`
 
 ## Manual build
@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Force release | Out-Null
 & "C:\Program Files (x86)\NSIS\makensis.exe" packaging\windows-installer.nsi
 ```
 
-Result: `release\JosiahSaves-Setup-1.1.0.exe`.
+Result: `release\JosiahSaves-Setup-1.4.1.exe`.
 
 The installer is per-user. It installs to `%LOCALAPPDATA%\Programs\JosiahSaves`, creates Start Menu and desktop shortcuts named **Josiah Saves**, and adds an entry in Apps and Features. It does not need administrator access.
 
@@ -69,7 +69,7 @@ mkdir -p release dmg
 cp -R dist/JosiahSaves.app dmg/
 ln -s /Applications dmg/Applications
 hdiutil create -volname "Josiah Saves" -srcfolder dmg -ov -format UDZO \
-  release/JosiahSaves-1.1.0-macOS-AppleSilicon.dmg
+  release/JosiahSaves-1.4.1-macOS-AppleSilicon.dmg
 ```
 
 Change the file name to `Intel` when building on an Intel Mac.
@@ -88,13 +88,13 @@ Build on Ubuntu 22.04 or a similar distro. Python must include its shared librar
 
 ```bash
 pyinstaller packaging/josiahsaves.spec --noconfirm
-bash scripts/build-linux-packages.sh dist/JosiahSaves 1.1.0
+bash scripts/build-linux-packages.sh dist/JosiahSaves 1.4.1
 ```
 
 Results in `release/`:
 
-- `JosiahSaves_1.1.0_amd64.deb` — Debian/Ubuntu package with menu entry and icon.
-- `JosiahSaves-1.1.0-x86_64.AppImage` — one-file app for most distros.
+- `JosiahSaves_1.4.1_amd64.deb` — Debian/Ubuntu package with menu entry and icon.
+- `JosiahSaves-1.4.1-x86_64.AppImage` — one-file app for most distros.
 - `JosiahSaves-Linux-x86_64.tar.gz` — portable folder with `install.sh` and `uninstall.sh`.
 - `SHA256SUMS.txt`.
 
@@ -110,6 +110,7 @@ The packaged Linux app needs a Chromium-based browser for its app window: Chrome
 - It copies `titles.db` there, then creates the database and workspace there. Packaged apps keep working when their install folder is read-only.
 - The desktop server listens on `0.0.0.0` so a PS5 worker can connect on the local network. The window opens `http://127.0.0.1:<port>/`.
 - To force a worker address, edit `WORKER_SERVER_HOST` in the data folder's `.env`. The worker port follows the current app port.
+- On Windows, the automatic worker setup adds an inbound Windows Firewall rule for the app on Private and Domain networks. Windows shows one security prompt; click Yes. On macOS, click Allow if the macOS firewall asks for incoming connections. On Linux, allow the app port in your firewall if it blocks incoming connections.
 
 Useful switches for testing:
 

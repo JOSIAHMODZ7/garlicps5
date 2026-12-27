@@ -24,7 +24,7 @@
     </form>
     <ul id="auto-worker-log" style="margin:0.8rem 0 0; padding-left:1.1rem; font-size:0.86rem; color:var(--text-1);"></ul>
     <p id="auto-worker-state" style="font-size:0.82rem; margin:0.6rem 0 0; color:var(--text-2);"></p>
-    <p style="font-size:0.78rem; margin:0.5rem 0 0; color:var(--text-2);">The PS5 and this computer must be on the same Wi-Fi or router. Your PS5 needs its jailbreak FTP server open on port 2121 or 1337, and elfldr on port 9021. The worker file is already included in this app.</p>
+    <p style="font-size:0.78rem; margin:0.5rem 0 0; color:var(--text-2);">The PS5 and this computer must be on the same Wi-Fi or router. Your PS5 needs its jailbreak FTP server open on port 2121 or 1337, and elfldr on port 9021. The worker file is already included in this app. On Windows or macOS, allow Josiah Saves through the firewall if the system asks. On Linux, allow the app port if your firewall blocks incoming connections.</p>
 </section>
 
 {% if new_key %}
@@ -47,7 +47,7 @@ workerKey={{ new_key }}
 pollInterval=30</pre>
         <button type="button" onclick="copyEl('config-worker')" class="btn-small copy-btn">Copy config</button>
     </div>
-    <p style="font-size:0.78rem; margin:0.75rem 0 0;">The values above come from this server address. Your PS5 must be able to reach <code>{{ worker_host }}:{{ worker_port }}</code> over plain HTTP. For a local server, set <code>WORKER_SERVER_HOST</code> to your computer's LAN IP and <code>WORKER_SERVER_PORT</code> to <code>5000</code> in <code>.env</code>, then reload this page.</p>
+    <p style="font-size:0.78rem; margin:0.75rem 0 0;">The values above come from this server address. The desktop app fills this in for you. Your PS5 must be able to reach <code>{{ worker_host }}:{{ worker_port }}</code> over plain HTTP.</p>
 </section>
 <script>
 function copyKey() {

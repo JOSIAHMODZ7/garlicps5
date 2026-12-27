@@ -1,6 +1,6 @@
 [project]
 name = "josiah-saves"
-version = "1.4.0"
+version = "1.4.1"
 description = "Josiah Saves — PS5-only custom fork of the GarlicSaves web UI"
 requires-python = ">=3.12"
 dependencies = [

@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import hmac
 import os
+import secrets
+from urllib.parse import urlsplit
 
 from quart import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
 
@@ -21,12 +23,9 @@ def generate_worker_key(user_id: int, key_id: int) -> str:
 
 def _worker_endpoint():
     """Host and port the PS5 worker should use to reach this server."""
-    host_header = request.host or "127.0.0.1:5000"
-    host, _, port_text = host_header.rpartition(":")
-    if not host or not port_text.isdigit():
-        host, port = host_header, 80
-    else:
-        port = int(port_text)
+    parsed = urlsplit(request.host_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     worker_host = os.getenv("WORKER_SERVER_HOST") or host
     if worker_host in ("127.0.0.1", "localhost", "::1"):
         worker_host = local_lan_ip() or worker_host
@@ -42,15 +41,17 @@ async def _ensure_worker_key(user_id):
     db = await get_db()
     try:
         cursor = await db.execute(
-            "SELECT key FROM worker_keys WHERE user_id = ? AND is_active = 1 ORDER BY id DESC LIMIT 1",
+            "SELECT key FROM worker_keys WHERE user_id = ? AND is_active = 1 "
+            "AND (suspended_until IS NULL OR suspended_until <= datetime('now')) "
+            "ORDER BY id DESC LIMIT 1",
             (user_id,),
         )
         row = await cursor.fetchone()
         if row and row["key"]:
             return row["key"]
         cursor = await db.execute(
-            "INSERT INTO worker_keys (user_id, key, name) VALUES (?, '', ?)",
-            (user_id, "PS5 auto worker"),
+            "INSERT INTO worker_keys (user_id, key, name) VALUES (?, ?, ?)",
+            (user_id, "pending-" + secrets.token_hex(16), "PS5 auto worker"),
         )
         key_id = cursor.lastrowid
         key = generate_worker_key(user_id, key_id)
@@ -84,13 +85,16 @@ async def worker_status():
     """Online state used by the automatic setup progress list."""
     db = await get_db()
     try:
+        user_id = session["user_id"]
         cursor = await db.execute(
             "SELECT COUNT(*) AS n FROM worker_instances wi "
             "JOIN worker_keys wk ON wk.id = wi.worker_key_id "
             "WHERE wi.is_ps5_capable = 1 "
             "  AND wi.last_seen > datetime('now', '-300 seconds') "
             "  AND wk.is_active = 1 "
-            "  AND (wk.suspended_until IS NULL OR wk.suspended_until <= datetime('now'))"
+            "  AND wk.user_id = ? "
+            "  AND (wk.suspended_until IS NULL OR wk.suspended_until <= datetime('now'))",
+            (user_id,),
         )
         row = await cursor.fetchone()
         count = int(row["n"]) if row else 0
@@ -136,8 +140,8 @@ async def contribute():
         try:
             # Insert a placeholder row to get the key_id
             cursor = await db.execute(
-                "INSERT INTO worker_keys (user_id, key, name) VALUES (?, '', ?)",
-                (user_id, name),
+                "INSERT INTO worker_keys (user_id, key, name) VALUES (?, ?, ?)",
+                (user_id, "pending-" + secrets.token_hex(16), name),
             )
             key_id = cursor.lastrowid
 
@@ -200,17 +204,7 @@ async def contribute():
             "error",
         )
 
-    host_header = request.host or "127.0.0.1:5000"
-    host, _, port_text = host_header.rpartition(":")
-    if not host or not port_text.isdigit():
-        host, port = host_header, 80
-    else:
-        port = int(port_text)
-    worker_host = os.getenv("WORKER_SERVER_HOST") or host
-    try:
-        worker_port = int(os.getenv("WORKER_SERVER_PORT") or port)
-    except ValueError:
-        worker_port = port
+    worker_host, worker_port = _worker_endpoint()
 
     return await render_template(
         "contribute.html",

@@ -59,6 +59,8 @@ The fastest way is the automatic setup in the app:
 4. The app finds the PS5, makes a worker key, writes `/data/garlic/config.ini`, adds the worker to `/data/ps5_autoloader/autoload.txt`, and sends the worker to elfldr. The worker comes online within 30 seconds.
 5. Decrypt, encrypt, and resign then run without more steps. The worker also starts with your Y2JB autoloader next time.
 
+On Windows, click **Yes** if the Windows security prompt asks to let Josiah Saves through the firewall. On macOS, click **Allow** if the firewall asks for incoming connections. On Linux, allow the app port in your firewall if it blocks incoming connections. The app listens on all local network interfaces so the PS5 can reach it.
+
 Manual setup is still available on the same page if you prefer to paste the config and send the ELF yourself. The app includes `garlic-worker-ps5.elf`; it does not need to download it from the original server. The worker needs plain HTTP access to this server. Do not put a TLS-only proxy in front of the worker endpoint unless the worker supports it.
 
 ## Account profiles
