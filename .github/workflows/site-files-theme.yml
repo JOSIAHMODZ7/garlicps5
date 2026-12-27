@@ -1,0 +1,26 @@
+name: Match files page to home page style
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply style patch and commit
+        run: |
+          set -euo pipefail
+          git apply --verbose packaging/ps5-refresh/files_theme.patch
+          grep -q 'class="hero"' docs/files.html
+          grep -q 'class="ticker"' docs/files.html
+          grep -q 'file-search' docs/files.html
+          grep -q 'JosiahSaves-Setup-1.4.1.exe' docs/files.html
+          git config user.name "Josiah Modz"
+          git config user.email "noreply@users.noreply.github.com"
+          git add docs/files.html
+          git commit -m "Match the files page to the home page style"
+          git push origin HEAD:main
