@@ -22,19 +22,22 @@ jobs:
           set -euo pipefail
           curl -fsSL "https://github.com/earthonion/garlic-worker/releases/download/v1.7.11/garlic-worker-ps5.elf" -o static/garlic-worker-ps5.elf
           echo "b9bb5c393af4af7575a6291e9bf34745f04e83fc2c0c8fc9717beff8005d868f  static/garlic-worker-ps5.elf" | sha256sum -c -
-      - name: Apply one-click PS5 worker setup
+      - name: Apply one-click PS5 worker setup and platform hardening
         run: |
           set -euo pipefail
           python packaging/ps5-refresh/worker_auto_apply.py
-          python -m py_compile services/ps5_worker_setup.py routes/contribute.py routes/decrypt.py routes/encrypt.py routes/resign.py routes/createsave.py routes/reregion.py desktop.py
+          python packaging/ps5-refresh/platform_hardening.py
+          python -m py_compile services/ps5_worker_setup.py routes/contribute.py routes/decrypt.py routes/encrypt.py routes/resign.py routes/createsave.py routes/reregion.py desktop.py scripts/smoke_test_worker.py packaging/ps5-refresh/platform_hardening.py
           grep -q "auto-worker-form" templates/contribute.html
-          grep -q "1.4.0" desktop.py
+          grep -q "1.4.1" desktop.py
+          grep -q "ensure_windows_firewall_rule" services/ps5_worker_setup.py
+          grep -q "WORKER_SMOKE_OK" scripts/smoke_test_worker.py
           git config user.name "Josiah Modz"
           git config user.email "noreply@users.noreply.github.com"
           git add -A -- . ':(exclude).github/workflows'
           if git diff --cached --quiet; then
             echo "nothing new to commit"
           else
-            git commit -m "Add one-click PS5 worker setup with bundled worker ELF"
+            git commit -m "Harden PS5 worker setup for Windows, macOS, and Linux"
             git push origin HEAD:main
           fi
