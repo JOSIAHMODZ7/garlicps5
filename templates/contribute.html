@@ -14,6 +14,19 @@
     {% endif %}
 </div>
 
+
+<section class="panel" style="border-color: rgba(10,132,255,0.35); background: linear-gradient(120deg, rgba(10,132,255,0.08), rgba(255,255,255,0.6));">
+    <h2>Set up the worker automatically</h2>
+    <p style="color:var(--text-1); margin-bottom:0.6rem;">Turn on your jailbroken PS5 with elfldr and FTP running. Then click this button. Josiah Saves finds the PS5, writes the config, adds the worker to the Y2JB autoloader, and sends the worker. No FTP typing and no nc command.</p>
+    <form id="auto-worker-form" class="inline-form" onsubmit="return false;">
+        <input type="text" id="ps5-ip" name="ps5_ip" placeholder="PS5 IP (leave empty to scan your network)" maxlength="45" style="flex:1; min-width:240px;">
+        <button type="submit" id="auto-worker-btn">Set up worker automatically</button>
+    </form>
+    <ul id="auto-worker-log" style="margin:0.8rem 0 0; padding-left:1.1rem; font-size:0.86rem; color:var(--text-1);"></ul>
+    <p id="auto-worker-state" style="font-size:0.82rem; margin:0.6rem 0 0; color:var(--text-2);"></p>
+    <p style="font-size:0.78rem; margin:0.5rem 0 0; color:var(--text-2);">The PS5 and this computer must be on the same Wi-Fi or router. Your PS5 needs its jailbreak FTP server open on port 2121 or 1337, and elfldr on port 9021. The worker file is already included in this app.</p>
+</section>
+
 {% if new_key %}
 <section class="panel" style="border-color: rgba(34,197,94,0.4); background: linear-gradient(120deg, rgba(34,197,94,0.08), rgba(10,132,255,0.05));">
     <h2>New PS5 worker key</h2>
@@ -164,5 +177,54 @@ function updateUptimes() {
 }
 updateUptimes();
 setInterval(updateUptimes, 60000);
+</script>
+
+<script>
+(function() {
+    const form = document.getElementById('auto-worker-form');
+    if (!form) return;
+    const btn = document.getElementById('auto-worker-btn');
+    const log = document.getElementById('auto-worker-log');
+    const state = document.getElementById('auto-worker-state');
+    function addStep(ok, name, detail) {
+        const li = document.createElement('li');
+        li.textContent = (ok ? 'OK  ' : 'FAIL  ') + name + (detail ? ': ' + detail : '');
+        li.style.color = ok ? 'var(--green)' : 'var(--red)';
+        log.appendChild(li);
+    }
+    form.addEventListener('submit', async function(ev) {
+        ev.preventDefault();
+        btn.disabled = true;
+        log.innerHTML = '';
+        state.textContent = 'Setting up the PS5 worker...';
+        try {
+            const fd = new FormData();
+            fd.append('ps5_ip', document.getElementById('ps5-ip').value.trim());
+            const res = await fetch('{{ url_for("contribute.auto_setup_worker") }}', { method: 'POST', body: fd });
+            const data = await res.json();
+            (data.steps || []).forEach(function(s) { addStep(s.ok, s.name, s.detail); });
+            if (!data.ok) {
+                state.textContent = 'Setup needs one more look. Read the steps above.';
+                return;
+            }
+            state.textContent = 'Worker sent. Waiting for the PS5 to check in...';
+            for (let i = 0; i < 20; i++) {
+                await new Promise(function(r) { setTimeout(r, 3000); });
+                const r = await fetch('{{ url_for("contribute.worker_status") }}');
+                const st = await r.json();
+                if (st.online) {
+                    state.textContent = 'PS5 worker is online. Reloading...';
+                    location.reload();
+                    return;
+                }
+            }
+            state.textContent = 'Worker sent. Keep the PS5 on. Reload this page in a moment.';
+        } catch (err) {
+            state.textContent = 'Could not run setup: ' + err;
+        } finally {
+            btn.disabled = false;
+        }
+    });
+})();
 </script>
 {% endblock %}

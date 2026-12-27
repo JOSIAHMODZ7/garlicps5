@@ -89,10 +89,7 @@ async def decrypt():
         await job.update_params(params)
 
         if platform == "ps5":
-            if not await ps5_workers_online():
-                await flash("This console step needs a PS5 worker. Local save tools work without one.", "error")
-                return await render_template("decrypt.html")
-            job.logger.info("Decrypting PS5 save...")
+            job.logger.info("Decrypting PS5 save. Waiting for a PS5 worker if needed...")
         else:
             job.logger.info("Decrypting PS4 save...")
 

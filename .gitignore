@@ -9,7 +9,6 @@ UserSaves/
 .env.*
 !.env.example
 static/*.pkg
-static/*.elf
 titles.db
 *.bak.*
 =*

@@ -119,10 +119,7 @@ async def reregion():
             await flash(str(e), "error")
             return await render_template("reregion.html", profiles=profiles)
 
-        if platform == "ps5":
-            if not await ps5_workers_online():
-                await flash("This console step needs a PS5 worker. Local save tools work without one.", "error")
-                return await render_template("reregion.html", profiles=profiles)
+        # PS5 jobs queue automatically; a worker picks the job when it checks in.
 
         job = await create_job(
             user_id,

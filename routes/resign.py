@@ -92,10 +92,7 @@ async def resign():
                 await flash(str(e), "error")
                 return await render_template("resign.html", profiles=profiles)
 
-        if platform == "ps5":
-            if not await ps5_workers_online():
-                await flash("This console step needs a PS5 worker. Local save tools work without one.", "error")
-                return await render_template("resign.html", profiles=profiles)
+        # PS5 jobs queue automatically; a worker picks the job when it checks in.
 
         # Extract save name from uploaded filenames for display
         import os

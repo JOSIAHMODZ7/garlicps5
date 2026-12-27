@@ -51,21 +51,15 @@ No Python installation is needed by the user. The installer contains the app and
 
 ## Connect a PS5 worker
 
+The fastest way is the automatic setup in the app:
+
 1. Open Josiah Saves and create an account.
-2. Open **PS5 Worker** in the sidebar. If no worker is online, the dashboard also shows a setup button.
-3. Generate a worker key. Copy the key and the generated `config.ini`.
-4. On the PS5, over FTP, create `/data/garlic/` and save the config as `/data/garlic/config.ini`.
-   The app fills in `serverHost` with your computer's LAN IP and `serverPort` with its server port. If the address is wrong, edit `WORKER_SERVER_HOST` in the `.env` file inside the data folder, restart the app, and generate the config again.
-5. Download `garlic-worker-ps5.elf` from the [garlic-worker releases](https://github.com/earthonion/garlic-worker/releases).
-6. Load elfldr on the PS5 (port 9021), then send the worker from your PC:
+2. On the jailbroken PS5, load the jailbreak and keep elfldr (port 9021) and FTP (port 2121 or 1337) running. Keep the PS5 and this computer on the same Wi-Fi or router.
+3. Open **PS5 Worker** in the sidebar and click **Set up worker automatically**. Leave the IP box empty to scan your network, or type the PS5 IP address.
+4. The app finds the PS5, makes a worker key, writes `/data/garlic/config.ini`, adds the worker to `/data/ps5_autoloader/autoload.txt`, and sends the worker to elfldr. The worker comes online within 30 seconds.
+5. Decrypt, encrypt, and resign then run without more steps. The worker also starts with your Y2JB autoloader next time.
 
-   ```bash
-   cat garlic-worker-ps5.elf | nc -w 2 <PS5_IP> 9021
-   ```
-
-7. Wait for the next poll. The sidebar should show `PS5 workers online`.
-
-The worker needs plain HTTP access to this server. Do not put a TLS-only proxy in front of the worker endpoint unless the worker supports it.
+Manual setup is still available on the same page if you prefer to paste the config and send the ELF yourself. The app includes `garlic-worker-ps5.elf`; it does not need to download it from the original server. The worker needs plain HTTP access to this server. Do not put a TLS-only proxy in front of the worker endpoint unless the worker supports it.
 
 ## Account profiles
 
