@@ -40,9 +40,10 @@ Section "Install"
     File /r "${STAGE}\*.*"
     File "${ICON}"
 
-    CreateShortCut "$DESKTOP\JOSIAH SAVE EDITOR.lnk" "$INSTDIR\Open JOSIAH SAVE EDITOR.vbs" "" "$INSTDIR\icon.ico" 0
+    ; Start the app directly. This does not need Windows Script Host, so a policy that blocks .vbs files cannot stop it.
+    CreateShortCut "$DESKTOP\JOSIAH SAVE EDITOR.lnk" "$INSTDIR\app\python\pythonw.exe" '"$INSTDIR\app\engine\main.py" --open' "$INSTDIR\icon.ico" 0
     CreateDirectory "$SMPROGRAMS\JOSIAH SAVE EDITOR"
-    CreateShortCut "$SMPROGRAMS\JOSIAH SAVE EDITOR\JOSIAH SAVE EDITOR.lnk" "$INSTDIR\Open JOSIAH SAVE EDITOR.vbs" "" "$INSTDIR\icon.ico" 0
+    CreateShortCut "$SMPROGRAMS\JOSIAH SAVE EDITOR\JOSIAH SAVE EDITOR.lnk" "$INSTDIR\app\python\pythonw.exe" '"$INSTDIR\app\engine\main.py" --open' "$INSTDIR\icon.ico" 0
     CreateShortCut "$SMPROGRAMS\JOSIAH SAVE EDITOR\Uninstall JOSIAH SAVE EDITOR.lnk" "$INSTDIR\uninstall.exe"
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
