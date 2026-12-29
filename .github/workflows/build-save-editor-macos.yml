@@ -22,10 +22,12 @@ jobs:
           - name: Apple Silicon
             os: macos-15
             arch: arm64
+            minos: "11.0"
             asset: SaveGarage-1.69.0-macOS-AppleSilicon.app.zip
           - name: Intel
             os: macos-15-intel
             arch: x86_64
+            minos: "10.13"
             asset: SaveGarage-1.69.0-macOS-Intel.app.zip
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           SRC="$PWD/stage/JOSIAH SAVE EDITOR.app/Contents/Resources/SaveGarage/app"
-          python -m pip install -q -r "$SRC/requirements.txt" pyinstaller
+          python -m pip install -q -r "$SRC/requirements.txt" "cffi<2" pyinstaller
           python -m PyInstaller "$SRC/engine/main.py" --name SaveGarage --windowed --onedir --noconfirm --clean \
             --icon "$PWD/build/icon.icns" --osx-bundle-identifier com.josiahmcdz7.savegarage \
             --distpath "$PWD/build/dist" --workpath "$PWD/build/pyi" --specpath "$PWD/build/spec" \
@@ -68,6 +70,7 @@ jobs:
           plutil -replace CFBundleName -string "JOSIAH SAVE EDITOR" "$APP/Contents/Info.plist"
           plutil -replace CFBundleShortVersionString -string "$SG_VERSION" "$APP/Contents/Info.plist"
           plutil -replace CFBundleVersion -string "$SG_VERSION" "$APP/Contents/Info.plist"
+          plutil -replace LSMinimumSystemVersion -string "${{ matrix.minos }}" "$APP/Contents/Info.plist"
           plutil -replace LSUIElement -bool true "$APP/Contents/Info.plist"
           plutil -replace NSLocalNetworkUsageDescription -string "Finds your PS5 and moves your save over your home network." "$APP/Contents/Info.plist"
           codesign --force --deep --sign - "$APP"
@@ -75,6 +78,60 @@ jobs:
           ARCHS="$(lipo -archs "$APP/Contents/MacOS/SaveGarage")"
           echo "ARCHS=$ARCHS"
           test "$ARCHS" = "${{ matrix.arch }}"
+
+      - name: Check minimum macOS version
+        run: |
+          python - "build/dist/SaveGarage.app" "${{ matrix.minos }}" <<'PY'
+          import os, struct, sys
+          root, target = sys.argv[1], sys.argv[2]
+          want = tuple(int(x) for x in target.split('.'))
+          want = want + (0,) * (3 - len(want))
+          def ver(n): return (n >> 16, (n >> 8) & 255, n & 255)
+          def mins(d):
+              if d[:4] == b'\xca\xfe\xba\xbe':
+                  n = struct.unpack('>I', d[4:8])[0]
+                  off, out = 8, []
+                  for _ in range(n):
+                      arch, need = struct.unpack('>II', d[off:off+8])
+                      off += 8
+                      out += mins(d[need:need+4096])
+                  return out
+              if d[:4] == b'\xcf\xfa\xed\xfe':
+                  endian, ncmds = '<', struct.unpack('<I', d[16:20])[0]
+              elif d[:4] == b'\xce\xfa\xed\xfe':
+                  endian, ncmds = '<', struct.unpack('<I', d[16:20])[0]
+              elif d[:4] == b'\xfe\xed\xfa\xcf':
+                  endian, ncmds = '>', struct.unpack('>I', d[16:20])[0]
+              else:
+                  return []
+              off, out = 32, []
+              for _ in range(ncmds):
+                  if off + 8 > len(d): break
+                  cmd, size = struct.unpack(endian + 'II', d[off:off+8]); off += 8
+                  if cmd == 0x32:
+                      _, minos, _, _ = struct.unpack(endian + 'IIII', d[off:off+16])
+                      out.append(ver(minos))
+                  elif cmd == 0x24:
+                      minos, _ = struct.unpack(endian + 'II', d[off:off+8])
+                      out.append(ver(minos))
+                  off += size - 8
+              return out
+          bad = []
+          for base, _, files in os.walk(root):
+              for f in files:
+                  p = os.path.join(base, f)
+                  try:
+                      with open(p, 'rb') as fh: d = fh.read(4096)
+                  except OSError:
+                      continue
+                  for v in mins(d):
+                      if v > want: bad.append((p, v))
+          if bad:
+              for p, v in bad:
+                  print('needs macOS %d.%d.%d:' % v, p)
+              sys.exit('Some files need a newer macOS than ' + target)
+          print('All files run on macOS ' + target + ' or newer')
+          PY
 
       - name: Smoke test standalone app
         run: |
@@ -110,11 +167,32 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mv "build/dist/SaveGarage.app" "build/dist/JOSIAH SAVE EDITOR.app"
-          APP="build/dist/JOSIAH SAVE EDITOR.app"
+          rm -rf build/pkg
+          mkdir -p build/pkg
+          mv "build/dist/SaveGarage.app" "build/pkg/JOSIAH SAVE EDITOR.app"
+          APP="build/pkg/JOSIAH SAVE EDITOR.app"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
-          ditto -c -k --keepParent "$APP" "${{ matrix.asset }}"
+          cat > "build/pkg/READ ME FIRST.txt" <<'TXT'
+          JOSIAH SAVE EDITOR 1.69.0 for macOS
+
+          Read me first
+
+          1. Drag "JOSIAH SAVE EDITOR.app" from this zip to your Applications folder.
+          2. The app is not signed with an Apple developer certificate. macOS will stop the first open.
+             - Right-click (or Control-click) the app, choose Open, then choose Open again.
+             - If macOS says the app is damaged, open Terminal and run this line:
+               xattr -dr com.apple.quarantine "/Applications/JOSIAH SAVE EDITOR.app"
+               Then open the app again.
+          3. The app opens in its own window. It uses Chrome, Edge or Brave for the window.
+             If none of them is installed, it opens in Safari.
+          4. Sign in to Josiah Saves. The app starts Josiah Saves when it needs it.
+
+          Needs macOS ${{ matrix.minos }} or newer on this Mac.
+          Saves and settings: ~/Library/Application Support/SaveGarage
+          TXT
+          ditto -c -k --sequesterRsrc "build/pkg" "${{ matrix.asset }}"
+          unzip -l "${{ matrix.asset }}" | head -20
           ls -lh "${{ matrix.asset }}"
           gh release upload "$SG_TAG" "${{ matrix.asset }}" --clobber --repo "$REPO"
 
@@ -167,6 +245,15 @@ jobs:
               t = t[:m.start()] + arm + intel + t[m.end():]
           t = t.replace('Desktop app installer. Opens in its own window, not the internet. Adds a shortcut and the custom profile picture.',
                         'Desktop app for Windows, macOS (Apple Silicon and Intel), and Linux. Opens in its own window, not the internet. Includes the custom profile picture.')
+          t = t.replace('<span class="dl-os">Windows 10 / 11</span><span class="dl-meta">Setup .exe · about 47 MB</span>',
+                        '<span class="dl-os">Windows 10 / 11 (64-bit)</span><span class="dl-meta">Setup .exe · about 47 MB</span>')
+          t = t.replace('<span class="dl-os">macOS · Apple Silicon</span><span class="dl-meta">.app .zip · standalone</span>',
+                        '<span class="dl-os">macOS · Apple Silicon (11+)</span><span class="dl-meta">.app .zip · standalone</span>')
+          t = t.replace('<span class="dl-os">macOS · Intel</span><span class="dl-meta">.app .zip · standalone</span>',
+                        '<span class="dl-os">macOS · Intel (10.13+)</span><span class="dl-meta">.app .zip · standalone</span>')
+          old_faq = '<div class="answer">The builds are unsigned. Windows SmartScreen or macOS Gatekeeper may warn you. Choose to keep or open the file if you trust where you got it.</div>'
+          new_faq = '<div class="answer">The builds are unsigned. On Windows, if “Windows protected your PC” appears, click <strong>More info</strong>, then <strong>Run anyway</strong>. On macOS, right-click (or Control-click) the app, choose <strong>Open</strong>, then choose <strong>Open</strong> again. If macOS says the app is damaged, open Terminal and run <code>xattr -dr com.apple.quarantine "/Applications/JOSIAH SAVE EDITOR.app"</code>, then open the app again. The app opens in Chrome, Edge or Brave when one is installed, or in Safari if none is installed.</div>'
+          t = t.replace(old_faq, new_faq)
           p.write_text(t, encoding='utf-8')
           PY
           git config user.name "Josiah Modz"
