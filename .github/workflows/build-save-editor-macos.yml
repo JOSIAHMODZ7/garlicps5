@@ -153,11 +153,14 @@ jobs:
             exit 1
           fi
           grep -q '"version": "1.69.0"' "$RUNNER_TEMP/state.json"
-          curl -fsS http://127.0.0.1:7301/api/models3d | grep -q "3D models are off in this custom build"
-          curl -fsS http://127.0.0.1:7301/api/state | grep -q '"mode": "off"'
-          curl -fsS http://127.0.0.1:7301/ | grep -q '<title>JOSIAH SAVE EDITOR</title>'
-          curl -fsS http://127.0.0.1:7301/ | grep -q 'ps5-theme.js'
-          ! curl -fsS http://127.0.0.1:7301/ | grep -q 'discord-invite.js'
+          curl -fsS http://127.0.0.1:7301/api/models3d -o "$RUNNER_TEMP/models3d.json"
+          grep -q "3D models are off in this custom build" "$RUNNER_TEMP/models3d.json"
+          curl -fsS http://127.0.0.1:7301/api/state -o "$RUNNER_TEMP/state2.json"
+          grep -q '"mode": "off"' "$RUNNER_TEMP/state2.json"
+          curl -fsS http://127.0.0.1:7301/ -o "$RUNNER_TEMP/page.html"
+          grep -q '<title>JOSIAH SAVE EDITOR</title>' "$RUNNER_TEMP/page.html"
+          grep -q 'ps5-theme.js' "$RUNNER_TEMP/page.html"
+          ! grep -q 'discord-invite.js' "$RUNNER_TEMP/page.html"
           kill "$PID" || true
           wait "$PID" 2>/dev/null || true
           echo "MACOS_SMOKE_OK"
